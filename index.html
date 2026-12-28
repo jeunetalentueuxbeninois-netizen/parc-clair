@@ -52,27 +52,41 @@ async function envoyer(id,f,t='vehicule_photos'){const s=ok(await db.auth.getSes
 async function vitrine(){stopCam();say();const v=ok(await db.rpc('vitrine'));
  const h=await Promise.all(v.map(async x=>`<article><b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}<br>Parc : ${esc(x.parc)}${(await Promise.all(x.photos.map(img))).join('')}</article>`));
  app.innerHTML='<button class="s" id="cpt">Mon compte / publier un véhicule</button><h2>Véhicules à vendre</h2>'+(h.join('')||'<p>Aucun véhicule publié pour le moment.</p>');$('#cpt').onclick=compte}
-function login(){stopCam();app.innerHTML='<h2>Mon compte</h2><input id="n" placeholder="Nom et prénom (pour s’inscrire)"><input id="e" type="email" placeholder="E-mail"><input id="p" type="password" placeholder="Mot de passe (6 caractères min.)"><button id="in">Se connecter</button><button class="s" id="up">Créer mon compte</button><button id="vit">Voir les véhicules à vendre</button>';
+function login(){stopCam();say();app.innerHTML='<h2>Mon compte</h2><input id="e" type="email" placeholder="E-mail"><input id="p" type="password" placeholder="Mot de passe (6 caractères min.)"><button id="in">Se connecter</button><button class="s" id="up">Créer mon compte</button><button id="vit">Voir les véhicules à vendre</button>';
  const c=()=>({email:$('#e').value.trim(),password:$('#p').value});
  $('#vit').onclick=vitrine;
  $('#in').onclick=async()=>{say();ok(await db.auth.signInWithPassword(c()));home()};
- $('#up').onclick=()=>{const id=c(),nom=$('#n').value.trim();
-  if(!nom||!id.email.includes('@')||id.password.length<6)return say('Écris ton nom, ton e-mail et un mot de passe de 6 caractères au moins.');
-  camera(async photo=>{const d=ok(await db.auth.signUp({...id,options:{data:{nom}}}));
-   if(!d.session){login();return say('Compte créé. Confirme ton e-mail, puis connecte-toi : la photo sera redemandée.')}
-   await home(photo)},login)}}
-async function home(nouvelle){stopCam();const u=ok(await db.auth.getSession()).session.user.id;
- if(nouvelle){try{await garder(u,nouvelle)}catch(e){}}
- const photo=await maPhoto(u),sortir=async()=>{await db.auth.signOut();login()};
+ $('#up').onclick=async()=>{say();const id=c();
+  if(!id.email.includes('@')||id.password.length<6)return say('Écris ton e-mail et un mot de passe de 6 caractères au moins.');
+  const d=ok(await db.auth.signUp(id));
+  d.session?home():say('Compte créé. Confirme ton e-mail, puis connecte-toi.')}}
+
+const TYPES=['Client','Vendeur','Importateur','Propriétaire de parc','Démarcheur','Coupeur','Transitaire','Chauffeur','Employé du parc','Artisan ou technicien','Autre'];
+function profil(p,retour){stopCam();say();
+ const champ=(i,t,type='text')=>`<label>${t}<input id="${i}" type="${type}" value="${esc(p?.[i])}"></label>`;
+ app.innerHTML='<h2>Mon profil</h2>'+champ('nom','Nom')+champ('prenom','Prénom')+champ('telephone','Téléphone','tel')+champ('ville','Ville ou commune')+`<label>Type de compte<select id="type_compte"><option value="">Choisir</option>${TYPES.map(t=>`<option${p?.type_compte==t?' selected':''}>${t}</option>`).join('')}</select></label><button class="s" id="ok">Enregistrer mon profil</button><button id="retour">${p?'Retour':'Se déconnecter'}</button>`;
+ $('#retour').onclick=retour;
+ $('#ok').onclick=async()=>{say();const o={};['nom','prenom','telephone','ville','type_compte'].forEach(i=>o[i]=$('#'+i).value.trim());
+  if(Object.values(o).some(x=>!x))return say('Remplis toutes les cases.');
+  if(o.telephone.replace(/\D/g,'').length<8)return say('Numéro de téléphone trop court.');
+  const u=ok(await db.auth.getSession()).session.user.id;
+  ok(await db.from('profils').upsert({id:u,...o}));home()}}
+
+async function home(){stopCam();const u=ok(await db.auth.getSession()).session.user.id;
+ const sortir=async()=>{await db.auth.signOut();login()};
+ const moiP=ok(await db.from('profils').select('*').eq('id',u).maybeSingle());
+ if(!moiP)return profil(null,sortir);
+ const photo=await maPhoto(u);
  if(!photo)return camera(async b=>{await garder(u,b);await home()},sortir);
  say();const moi=(await db.storage.from('parc').createSignedUrl(photo,3600)).data?.signedUrl;
  const adm=ok(await db.rpc('is_admin'));
  const v=ok(await db.from('vehicules').select('*').eq('owner',u));
  const att=adm?ok(await db.from('vehicules').select('*').eq('statut','attente')):[];
  const A=await Promise.all(att.map(async x=>{const p=ok(await db.from('vehicule_photos').select('chemin').eq('vehicule_id',x.id));return `<article><b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}, ${esc(x.parc)}${(await Promise.all(p.map(y=>img(y.chemin)))).join('')}<button data-ok="${esc(x.id)}">✅ Valider</button><button data-no="${esc(x.id)}">❌ Refuser</button></article>`}));
- app.innerHTML=`<img class="moi" src="${esc(moi)}" alt="Ma photo"><button id="chg">Changer ma photo</button><h2>Mes véhicules : ${v.length}</h2><button class="s" id="add">➕ Ajouter un véhicule</button>`+(v.length?v.map(x=>`<article><b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}<br>${esc(x.parc)}<button data-id="${esc(x.id)}">Voir le suivi</button></article>`).join(''):'<p>Aucun véhicule. Ajoute le premier.</p>')+'<button id="out">Se déconnecter</button><button id="vit">Voir la vitrine</button>'+(adm?`<h2>À valider : ${att.length}</h2>`+A.join(''):'');
+ app.innerHTML=`<img class="moi" src="${esc(moi)}" alt="Ma photo"><p><b>${esc(moiP.prenom)} ${esc(moiP.nom)}</b><br>${esc(moiP.type_compte)}, ${esc(moiP.ville)}<br>${esc(moiP.telephone)}</p><button id="mod">Modifier mon profil</button><button id="chg">Changer ma photo</button><h2>Mes véhicules : ${v.length}</h2><button class="s" id="add">➕ Ajouter un véhicule</button>`+(v.length?v.map(x=>`<article><b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}<br>${esc(x.parc)}<button data-id="${esc(x.id)}">Voir le suivi</button></article>`).join(''):'<p>Aucun véhicule. Ajoute le premier.</p>')+'<button id="out">Se déconnecter</button><button id="vit">Voir la vitrine</button>'+(adm?`<h2>À valider : ${att.length}</h2>`+A.join(''):'');
  const set=async(id,statut)=>{ok(await db.from('vehicules').update({statut}).eq('id',id));home()};
  $('#vit').onclick=vitrine;app.querySelectorAll('[data-ok]').forEach(b=>b.onclick=()=>set(b.dataset.ok,'publie'));app.querySelectorAll('[data-no]').forEach(b=>b.onclick=()=>set(b.dataset.no,'prive'));
+ $('#mod').onclick=()=>profil(moiP,()=>home());
  $('#chg').onclick=()=>camera(async b=>{await garder(u,b);await home()},()=>home());
  $('#add').onclick=form;$('#out').onclick=sortir;
  app.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>detail(v.find(x=>x.id==b.dataset.id)))}
