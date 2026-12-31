@@ -23,7 +23,7 @@ const PUB={texte:'',lien:''};
 const net=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const nomParc=n=>PARCS.find(p=>net(p)==net(n))||String(n??'').trim();
 const prixTxt=p=>/^\d+$/.test(p)?Number(p).toLocaleString('fr-FR')+' FCFA':p;
-const contact=x=>/^\d{8,15}$/.test(x.contact)?`<a class="pub" href="https://wa.me/${x.contact}?text=${encodeURIComponent(`Bonjour, je suis intéressé par : ${x.marque} ${x.modele??''} ${x.annee??''} (${x.parc??''})`)}">💬 Contacter sur WhatsApp</a>`:'';
+const contact=x=>/^\d{8,15}$/.test(x.contact)?`<a class="pub" data-v="${esc(x.id)}" href="https://wa.me/${x.contact}?text=${encodeURIComponent(`Bonjour, je suis intéressé par : ${x.marque} ${x.modele??''} ${x.annee??''} (${x.parc??''})`)}">💬 Contacter sur WhatsApp</a>`:'';
 const $=s=>document.querySelector(s),app=$('#app');let db,flux;
 const say=t=>$('#msg').textContent=t||'';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -63,6 +63,9 @@ async function vitrine(){stopCam();say();const v=ok(await db.rpc('vitrine'));
  app.innerHTML='<button class="s" id="cpt">👤 Mon compte / publier un véhicule</button>'+(PUB.texte?`<a class="pub" href="${esc(PUB.lien)}">📣 ${esc(PUB.texte)}</a>`:'')+'<h2>🚗 Véhicules à vendre</h2><input id="rech" type="search" aria-label="Chercher une voiture" placeholder="🔎 Marque, modèle ou année"><select id="fp" aria-label="Choisir un parc"><option value="">🅿️ Tous les parcs</option>'+parcs.map(p=>`<option>${esc(p)}</option>`).join('')+'</select><p id="nb"></p><div id="liste"></div>';
  const filtrer=()=>{const mots=net($('#rech').value).split(' '),p=$('#fp').value;const R=A.filter(x=>mots.every(m=>x.cle.includes(m))&&(!p||net(x.parc)==net(p)));
   $('#nb').textContent=R.length+' véhicule(s)';$('#liste').innerHTML=R.map(x=>x.h).join('')||'<p>Aucun véhicule trouvé.</p>'};
+ $('#liste').onclick=async e=>{const a=e.target.closest('a[data-v]');if(!a)return;e.preventDefault();let ref;
+  try{ref=(await Promise.race([db.rpc('creer_prospect',{vid:a.dataset.v}),new Promise(r=>setTimeout(r,4000,{}))])).data}catch(_){}
+  location.href=a.href+(ref?encodeURIComponent(' Réf : '+ref):'')};
  $('#rech').oninput=filtrer;$('#fp').onchange=filtrer;$('#cpt').onclick=compte;filtrer()}
 function login(){stopCam();say();app.innerHTML='<h2>Mon compte</h2><input id="e" type="email" placeholder="E-mail"><input id="p" type="password" placeholder="Mot de passe (6 caractères min.)"><button id="in">Se connecter</button><button class="s" id="up">Créer mon compte</button><button id="vit">Voir les véhicules à vendre</button>';
  const c=()=>({email:$('#e').value.trim(),password:$('#p').value});
@@ -95,7 +98,9 @@ async function home(){stopCam();const u=ok(await db.auth.getSession()).session.u
  const v=ok(await db.from('vehicules').select('*').eq('owner',u));
  const att=adm?ok(await db.from('vehicules').select('*').eq('statut','attente')):[];
  const A=await Promise.all(att.map(async x=>{const p=ok(await db.from('vehicule_photos').select('chemin').eq('vehicule_id',x.id));return `<article><b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}, ${esc(x.parc)}${PARCS.includes(nomParc(x.parc))?'':' ⚠️ nouveau parc à vérifier'}${(await Promise.all(p.map(y=>img(y.chemin)))).join('')}<button data-ok="${esc(x.id)}">✅ Valider</button><button data-no="${esc(x.id)}">❌ Refuser</button></article>`}));
- app.innerHTML=`<img class="moi" src="${esc(moi)}" alt="Ma photo"><p><b>${esc(moiP.prenom)} ${esc(moiP.nom)}</b><br>${esc(moiP.type_compte)}, ${esc(moiP.ville)}<br>${esc(moiP.telephone)}</p><button id="mod">Modifier mon profil</button><button id="chg">Changer ma photo</button><h2>Mes véhicules : ${v.length}</h2><button class="s" id="add">➕ Ajouter un véhicule</button>`+(v.length?v.map(x=>`<article><b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}<br>${esc(x.parc)}<button data-id="${esc(x.id)}">Voir le suivi</button></article>`).join(''):'<p>Aucun véhicule. Ajoute le premier.</p>')+'<button id="out">Se déconnecter</button><button id="vit">Voir la vitrine</button>'+(adm?`<h2>À valider : ${att.length}</h2>`+A.join(''):'');
+ const pr=adm?ok(await db.from('prospects').select('id,cree_le,vehicules(marque,modele)').order('id',{ascending:false}).limit(30)):[];
+ const PR=adm?'<h2>Clients intéressés</h2><p>30 derniers clics sur « Contacter ». Un clic ne prouve ni un message ni une vente.</p>'+(pr.map(x=>`<p><b>PC-${String(x.id).padStart(5,'0')}</b> ${esc(x.vehicules?.marque)} ${esc(x.vehicules?.modele)}<br>${esc(new Date(x.cree_le).toLocaleString('fr-FR'))}</p>`).join('')||'<p>Aucun pour le moment.</p>'):'';
+ app.innerHTML=`<img class="moi" src="${esc(moi)}" alt="Ma photo"><p><b>${esc(moiP.prenom)} ${esc(moiP.nom)}</b><br>${esc(moiP.type_compte)}, ${esc(moiP.ville)}<br>${esc(moiP.telephone)}</p><button id="mod">Modifier mon profil</button><button id="chg">Changer ma photo</button><h2>Mes véhicules : ${v.length}</h2><button class="s" id="add">➕ Ajouter un véhicule</button>`+(v.length?v.map(x=>`<article><b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}<br>${esc(x.parc)}<button data-id="${esc(x.id)}">Voir le suivi</button></article>`).join(''):'<p>Aucun véhicule. Ajoute le premier.</p>')+'<button id="out">Se déconnecter</button><button id="vit">Voir la vitrine</button>'+(adm?`<h2>À valider : ${att.length}</h2>`+A.join(''):'')+PR;
  const set=async(id,statut)=>{ok(await db.from('vehicules').update({statut}).eq('id',id));home()};
  $('#vit').onclick=vitrine;app.querySelectorAll('[data-ok]').forEach(b=>b.onclick=()=>set(b.dataset.ok,'publie'));app.querySelectorAll('[data-no]').forEach(b=>b.onclick=()=>set(b.dataset.no,'prive'));
  $('#mod').onclick=()=>profil(moiP,()=>home());
