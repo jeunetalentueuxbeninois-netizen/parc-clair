@@ -131,21 +131,23 @@ async function home(){stopCam();const u=ok(await db.auth.getSession()).session.u
  $('#add').onclick=()=>arrivage(false);$('#out').onclick=sortir;
  app.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>detail(v.find(x=>x.id==b.dataset.id)))}
 function arrivage(neuf=true){say();const N=[1,2,3,4];
- const bloc=i=>`<article><b>Voiture ${i}</b><label>📷 Photo de la voiture<input id="af${i}" type="file" accept="image/*"></label><input id="am${i}" placeholder="Marque"><input id="ao${i}" placeholder="Modèle"><input id="aa${i}" type="number" placeholder="Année"><input id="an${i}" placeholder="Numéro de châssis (facultatif)"><input id="ar${i}" type="number" inputmode="numeric" placeholder="Prix en FCFA (facultatif)"><label>🔒 Photo du châssis (privée, obligatoire)<input id="ac${i}" type="file" accept="image/*,.pdf"></label></article>`;
- app.innerHTML='<h2>'+(neuf?'🚢 Nouveaux arrivages':'➕ Ajouter des véhicules')+'</h2><p>Ajoute de 1 à 4 voitures du même parc.</p><select id="ap"><option value="">Choisir le parc</option>'+PARCS.map(p=>`<option>${p}</option>`).join('')+'<option value="autre">➕ Autre parc</option></select><input id="ax" placeholder="Nom du parc" maxlength="60" hidden>'+N.map(bloc).join('')+(neuf?'<label>🎬 Petite vidéo des arrivages (facultatif, si plus de 4 voitures)<input id="av" type="file" accept="video/*"></label>':'')+'<button class="s" id="ae">Envoyer</button><button id="r">Retour</button>';
+ const bloc=i=>`<article><b>Voiture ${i}</b><label>📷 Photo de la voiture<input id="af${i}" type="file" accept="image/*"></label><input id="am${i}" placeholder="Marque"><input id="ao${i}" placeholder="Modèle"><input id="aa${i}" type="number" placeholder="Année"><input id="an${i}" placeholder="Numéro de châssis (facultatif)"><input id="ar${i}" type="number" inputmode="numeric" placeholder="Prix en FCFA (facultatif)"><label>🔒 Photo du châssis (privée, obligatoire)<input id="ac${i}" type="file" accept="image/*,.pdf"></label><label>🎥 Vidéo de cette voiture (facultatif)<input id="av${i}" type="file" accept="video/*"></label></article>`;
+ app.innerHTML='<h2>'+(neuf?'🚢 Nouveaux arrivages':'➕ Ajouter des véhicules')+'</h2><p>Ajoute de 1 à 4 voitures du même parc.</p><select id="ap"><option value="">Choisir le parc</option>'+PARCS.map(p=>`<option>${p}</option>`).join('')+'<option value="autre">➕ Autre parc</option></select><input id="ax" placeholder="Nom du parc" maxlength="60" hidden>'+N.map(bloc).join('')+(neuf?'<label>🎬 Petite vidéo des arrivages (facultatif, si plus de 4 voitures)<input id="avg" type="file" accept="video/*"></label>':'')+'<button class="s" id="ae">Envoyer</button><button id="r">Retour</button>';
  $('#ap').onchange=()=>$('#ax').hidden=$('#ap').value!='autre';$('#r').onclick=()=>neuf?vitrine():home();
  const faits=new Set();
  $('#ae').onclick=async()=>{say();const v=i=>$(i).value.trim()||null;let parc=v('#ap');if(parc=='autre')parc=nomParc($('#ax').value);
   if(!parc)return say('Choisis le parc.');
   const L=[];for(const i of N){if(faits.has(i))continue;const f=$('#af'+i).files[0],c=$('#ac'+i).files[0],o={marque:v('#am'+i),modele:v('#ao'+i),annee:v('#aa'+i),prix:v('#ar'+i),chassis:v('#an'+i),parc,arrivage:neuf};
-   if(!f&&!c&&!o.marque&&!o.modele&&!o.annee&&!o.prix)continue;
-   if(!f||!c||!o.marque)return say(`Voiture ${i} : mets la photo, la photo du châssis et la marque.`);L.push({i,f,c,o})}
+   const w=$('#av'+i).files[0];
+   if(w&&w.size>50*1024*1024)return say(`Voiture ${i} : vidéo trop lourde (50 Mo maximum).`);
+   if(!w&&!f&&!c&&!o.marque&&!o.modele&&!o.annee&&!o.prix)continue;
+   if(!f||!c||!o.marque)return say(`Voiture ${i} : mets la photo, la photo du châssis et la marque.`);L.push({i,f,c,w,o})}
   if(!L.length)return say('Remplis au moins une voiture.');
-  const vd=$('#av')?.files[0];if(vd&&vd.size>50*1024*1024)return say('Vidéo trop lourde (50 Mo maximum). Filme moins longtemps.');
+  const vd=$('#avg')?.files[0];let ratees=0;if(vd&&vd.size>50*1024*1024)return say('Vidéo trop lourde (50 Mo maximum). Filme moins longtemps.');
   let vidOk=!vd;const b=$('#ae');b.disabled=true;
-  for(const{i,f,c,o}of L){try{say(`Envoi de la voiture ${i}…`);const x=ok(await db.from('vehicules').insert(o).select().single());await envoyer(x.id,f);await envoyer(x.id,chassis(c),'vehicule_documents');if(!vidOk){try{await envoyer(x.id,vd);vidOk=true}catch(e){}}ok(await db.from('vehicules').update({statut:'attente'}).eq('id',x.id));faits.add(i);$('#af'+i).closest('article').hidden=true}
+  for(const{i,f,c,w,o}of L){try{say(`Envoi de la voiture ${i}…`);const x=ok(await db.from('vehicules').insert(o).select().single());await envoyer(x.id,f);await envoyer(x.id,chassis(c),'vehicule_documents');if(w){try{await envoyer(x.id,w)}catch(e){ratees++}}if(!vidOk){try{await envoyer(x.id,vd);vidOk=true}catch(e){}}ok(await db.from('vehicules').update({statut:'attente'}).eq('id',x.id));faits.add(i);$('#af'+i).closest('article').hidden=true}
    catch(e){b.disabled=false;return say(`Voiture ${i} non envoyée (${e.message}). Déjà envoyées : ${faits.size}.`)}}
-  app.innerHTML=`<h2>✅ Envoyé : ${faits.size} voiture(s)</h2><p>Elles seront visibles après validation.</p>${vidOk?'':'<p>⚠️ La vidéo n’est pas passée.</p>'}<button id="r">Retour à la vitrine</button>`;say();$('#r').onclick=vitrine}}
+  app.innerHTML=`<h2>✅ Envoyé : ${faits.size} voiture(s)</h2><p>Elles seront visibles après validation.</p>${ratees?`<p>⚠️ ${ratees} vidéo(s) de voiture non envoyée(s).</p>`:''}${vidOk?'':'<p>⚠️ La vidéo n’est pas passée.</p>'}<button id="r">Retour à la vitrine</button>`;say();$('#r').onclick=vitrine}}
 async function detail(v){say();const q=async t=>ok(await db.from(t).select('*').eq('vehicule_id',v.id));
  const[e,p,d]=await Promise.all(['vehicule_etapes','vehicule_photos','vehicule_documents'].map(q));
  const links=async a=>Promise.all(a.map(async x=>({...x,u:ok(await db.storage.from('parc').createSignedUrl(x.chemin,3600)).signedUrl})));
