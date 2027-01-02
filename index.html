@@ -30,6 +30,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const ok=r=>{if(r.error){say('Erreur : '+r.error.message);throw r.error}return r.data};
 const K='sb_publishable_0_S-HoVjJwxl-DCLrpR9AA_QQOkYzSa';
 async function start(){if(!window.supabase)return say('Pas de connexion internet.');db=supabase.createClient(URL_,K);vitrine()}
+let versArrivage=false;
 async function compte(){say();const{data}=await db.auth.getSession();data.session?home():login()}
 const img=async c=>{const r=await db.storage.from('parc').createSignedUrl(c,3600);return r.data?media(c,r.data.signedUrl):''};
 const media=(c,u)=>/\.(mp4|webm|mov|m4v|3gp)$/i.test(c)?`<video src="${esc(u)}" controls playsinline style="width:100%"></video>`:`<img src="${esc(u)}" alt="Photo du véhicule" style="width:100%">`;
@@ -60,7 +61,7 @@ async function envoyer(id,f,t='vehicule_photos'){const s=ok(await db.auth.getSes
 async function vitrine(){stopCam();say();const v=ok(await db.rpc('vitrine'));
  const A=await Promise.all(v.map(async x=>({cle:net(`${x.marque} ${x.modele} ${x.annee}`),parc:nomParc(x.parc),neuf:!!x.arrive&&Date.now()-new Date(x.arrive)<7*864e5,h:`<article>${x.arrive&&Date.now()-new Date(x.arrive)<7*864e5?'<div class="pub">🆕 NOUVEL ARRIVAGE</div>':''}<b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}<br>🅿️ Parc : ${esc(nomParc(x.parc))}${x.prix?`<br>💰 <b>${esc(prixTxt(x.prix))}</b>`:''}<br>🤝 Frais de service Parc Clair : <b>50 000 FCFA</b>, payés par l’acheteur en plus du prix, seulement si l’achat se fait.${(await Promise.all(x.photos.map(img))).join('')}${contact(x)}</article>`})));
  const parcs=[...new Map([...PARCS,...A.map(x=>x.parc)].filter(Boolean).map(p=>[net(p),p])).values()];
- app.innerHTML='<button class="s" id="cpt">👤 Mon compte / publier un véhicule</button>'+(PUB.texte?`<a class="pub" href="${esc(PUB.lien)}">📣 ${esc(PUB.texte)}</a>`:'')+'<button id="na"></button><button id="tt"></button><h2 id="titre"></h2><input id="rech" type="search" aria-label="Chercher une voiture" placeholder="🔎 Marque, modèle ou année"><select id="fp" aria-label="Choisir un parc"><option value="">🅿️ Tous les parcs</option>'+parcs.map(p=>`<option>${esc(p)}</option>`).join('')+'</select><p id="nb"></p><div id="liste"></div>';
+ app.innerHTML='<button class="s" id="cpt">👤 Mon compte / publier un véhicule</button>'+(PUB.texte?`<a class="pub" href="${esc(PUB.lien)}">📣 ${esc(PUB.texte)}</a>`:'')+'<button class="s" id="sig">➕ Ajouter un nouvel arrivage</button><button id="na"></button><button id="tt"></button><h2 id="titre"></h2><input id="rech" type="search" aria-label="Chercher une voiture" placeholder="🔎 Marque, modèle ou année"><select id="fp" aria-label="Choisir un parc"><option value="">🅿️ Tous les parcs</option>'+parcs.map(p=>`<option>${esc(p)}</option>`).join('')+'</select><p id="nb"></p><div id="liste"></div>';
  let seuls=false;const nNeuf=A.filter(x=>x.neuf).length;
  const filtrer=()=>{$('#na').textContent=`🚢 Nouveaux arrivages (${nNeuf})`;$('#tt').textContent=`🚗 Toutes les voitures (${A.length})`;$('#na').className=seuls?'s':'';$('#tt').className=seuls?'':'s';$('#titre').textContent=seuls?'🚢 Nouveaux arrivages':'🚗 Véhicules à vendre';
   const mots=net($('#rech').value).split(' '),p=$('#fp').value;const R=A.filter(x=>mots.every(m=>x.cle.includes(m))&&(!p||net(x.parc)==net(p))&&(!seuls||x.neuf));
@@ -68,7 +69,7 @@ async function vitrine(){stopCam();say();const v=ok(await db.rpc('vitrine'));
  $('#liste').onclick=async e=>{const a=e.target.closest('a[data-v]');if(!a)return;e.preventDefault();let ref;
   try{ref=(await Promise.race([db.rpc('creer_prospect',{vid:a.dataset.v}),new Promise(r=>setTimeout(r,4000,{}))])).data}catch(_){}
   location.href=a.href+(ref?encodeURIComponent(' Réf : '+ref):'')};
- $('#na').onclick=()=>{seuls=true;filtrer()};$('#tt').onclick=()=>{seuls=false;filtrer()};$('#rech').oninput=filtrer;$('#fp').onchange=filtrer;$('#cpt').onclick=compte;filtrer()}
+ $('#na').onclick=()=>{seuls=true;filtrer()};$('#tt').onclick=()=>{seuls=false;filtrer()};$('#rech').oninput=filtrer;$('#fp').onchange=filtrer;$('#cpt').onclick=()=>{versArrivage=false;compte()};$('#sig').onclick=()=>{versArrivage=true;compte()};filtrer()}
 function login(){stopCam();say();app.innerHTML='<h2>Mon compte</h2><input id="e" type="email" placeholder="E-mail"><input id="p" type="password" placeholder="Mot de passe (6 caractères min.)"><button id="in">Se connecter</button><button class="s" id="up">Créer mon compte</button><button id="vit">Voir les véhicules à vendre</button>';
  const c=()=>({email:$('#e').value.trim(),password:$('#p').value});
  $('#vit').onclick=vitrine;
@@ -95,11 +96,12 @@ async function home(){stopCam();const u=ok(await db.auth.getSession()).session.u
  if(!moiP)return profil(null,sortir);
  const photo=await maPhoto(u);
  if(!photo)return camera(async b=>{await garder(u,b);await home()},sortir);
+ if(versArrivage){versArrivage=false;return arrivage()}
  say();const moi=(await db.storage.from('parc').createSignedUrl(photo,3600)).data?.signedUrl;
  const adm=ok(await db.rpc('is_admin'));
  const v=ok(await db.from('vehicules').select('*').eq('owner',u));
  const att=adm?ok(await db.from('vehicules').select('*').eq('statut','attente')):[];
- const A=await Promise.all(att.map(async x=>{const p=ok(await db.from('vehicule_photos').select('chemin').eq('vehicule_id',x.id));return `<article><b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}, ${esc(x.parc)}${PARCS.includes(nomParc(x.parc))?'':' ⚠️ nouveau parc à vérifier'}${(await Promise.all(p.map(y=>img(y.chemin)))).join('')}<button data-ok="${esc(x.id)}">✅ Valider</button><button data-no="${esc(x.id)}">❌ Refuser</button></article>`}));
+ const A=await Promise.all(att.map(async x=>{const p=ok(await db.from('vehicule_photos').select('chemin').eq('vehicule_id',x.id));return `<article>${x.arrivage?'<div class="pub">🚢 NOUVEL ARRIVAGE</div>':''}<b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}, ${esc(x.parc)}${x.prix?'<br>Prix proposé : '+esc(prixTxt(x.prix)):''}${PARCS.includes(nomParc(x.parc))?'':' ⚠️ nouveau parc à vérifier'}${(await Promise.all(p.map(y=>img(y.chemin)))).join('')}<button data-ok="${esc(x.id)}">✅ Valider</button><button data-no="${esc(x.id)}">❌ Refuser</button></article>`}));
  const pr=adm?ok(await db.from('prospects').select('id,cree_le,vehicules(marque,modele)').order('id',{ascending:false}).limit(30)):[];
  const VE=adm?ok(await db.from('ventes').select('*')):[],fcfa=n=>Number(n).toLocaleString('fr-FR')+' FCFA';
  const EV=adm?ok(await db.from('vehicules').select('id,marque,modele,annee,parc').eq('statut','publie')):[];
@@ -109,7 +111,9 @@ async function home(){stopCam();const u=ok(await db.auth.getSession()).session.u
  const PR=adm?`<h2>Mes gains : ${fcfa(VE.reduce((t,x)=>t+Number(x.frais)+Number(x.marge),0))}</h2><p>Ventes confirmées : ${VE.length}. Ce sont des sommes dues, pas forcément encaissées.</p>`+'<h2>Clients intéressés</h2><p>30 derniers clics sur « Contacter ». Un clic ne prouve ni un message ni une vente.</p>'+(pr.map(x=>`<p><b>PC-${String(x.id).padStart(5,'0')}</b> ${esc(x.vehicules?.marque)} ${esc(x.vehicules?.modele)}<br>${esc(new Date(x.cree_le).toLocaleString('fr-FR'))}</p>${(q=>q?`<p>✅ Vendu ${fcfa(q.prix)}, frais ${fcfa(q.frais)}, marge ${fcfa(q.marge)}</p>`:`<button data-vente="${x.id}">Confirmer la vente PC-${String(x.id).padStart(5,'0')}</button>`)(VE.find(q=>q.prospect_id==x.id))}`).join('')||'<p>Aucun pour le moment.</p>'):'';
  app.innerHTML=`<img class="moi" src="${esc(moi)}" alt="Ma photo"><p><b>${esc(moiP.prenom)} ${esc(moiP.nom)}</b><br>${esc(moiP.type_compte)}, ${esc(moiP.ville)}<br>${esc(moiP.telephone)}</p><button id="mod">Modifier mon profil</button><button id="chg">Changer ma photo</button><h2>Mes véhicules : ${v.length}</h2><button class="s" id="add">➕ Ajouter un véhicule</button>`+(v.length?v.map(x=>`<article><b>${esc(x.marque)} ${esc(x.modele)}</b> ${esc(x.annee)}<br>${esc(x.parc)}<button data-id="${esc(x.id)}">Voir le suivi</button></article>`).join(''):'<p>Aucun véhicule. Ajoute le premier.</p>')+'<button id="out">Se déconnecter</button><button id="vit">Voir la vitrine</button>'+(adm?`<h2>À valider : ${att.length}</h2>`+A.join(''):'')+GE+PR;
  const set=async(id,statut)=>{ok(await db.from('vehicules').update({statut}).eq('id',id));home()};
- $('#vit').onclick=vitrine;app.querySelectorAll('[data-ok]').forEach(b=>b.onclick=()=>set(b.dataset.ok,'publie'));app.querySelectorAll('[data-no]').forEach(b=>b.onclick=()=>set(b.dataset.no,'prive'));
+ $('#vit').onclick=vitrine;app.querySelectorAll('[data-ok]').forEach(b=>b.onclick=async()=>{const x=att.find(y=>y.id==b.dataset.ok);
+  if(x.arrivage){const p=prompt('Prix à afficher, avec ta marge (FCFA, vide = sans prix)',x.prix||'');if(p===null)return;const prix=p.replace(/\s/g,'');if(prix&&!/^\d+$/.test(prix))return say('Écris le prix en chiffres.');ok(await db.from('vehicules').update({prix:prix||null}).eq('id',x.id))}
+  set(x.id,'publie')});app.querySelectorAll('[data-no]').forEach(b=>b.onclick=()=>set(b.dataset.no,'prive'));
  app.querySelectorAll('[data-vente]').forEach(b=>b.onclick=async()=>{say();
   const prix=Number((prompt('Prix final en FCFA (chiffres seulement)')||'').replace(/\s/g,''));if(!prix)return;
   const m=prompt('Ta marge chez le vendeur, en FCFA (0 si aucune)');if(m===null)return;const marge=Number(m.replace(/\s/g,''));
@@ -123,6 +127,15 @@ async function home(){stopCam();const u=ok(await db.auth.getSession()).session.u
  $('#chg').onclick=()=>camera(async b=>{await garder(u,b);await home()},()=>home());
  $('#add').onclick=form;$('#out').onclick=sortir;
  app.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>detail(v.find(x=>x.id==b.dataset.id)))}
+function arrivage(){say();app.innerHTML='<h2>🚢 Nouvel arrivage</h2><label>📷 Photo de la voiture<input id="af" type="file" accept="image/*"></label><input id="am" placeholder="Marque"><input id="ao" placeholder="Modèle"><input id="aa" type="number" placeholder="Année"><select id="ap"><option value="">Choisir le parc</option>'+PARCS.map(p=>`<option>${p}</option>`).join('')+'<option value="autre">➕ Autre parc</option></select><input id="ax" placeholder="Nom du parc" maxlength="60" hidden><input id="ar" type="number" inputmode="numeric" placeholder="Prix en FCFA (facultatif)"><button class="s" id="ae">Envoyer</button><button id="r">Retour</button>';
+ $('#ap').onchange=()=>$('#ax').hidden=$('#ap').value!='autre';$('#r').onclick=vitrine;
+ $('#ae').onclick=async()=>{const f=$('#af').files[0],v=i=>$(i).value.trim()||null,o={marque:v('#am'),modele:v('#ao'),annee:v('#aa'),parc:v('#ap'),prix:v('#ar'),arrivage:true};
+  if(o.parc=='autre')o.parc=nomParc($('#ax').value);
+  if(!f||!o.marque||!o.parc)return say('Mets au moins la photo, la marque et le parc.');
+  const b=$('#ae');b.disabled=true;say('Envoi…');
+  try{const x=ok(await db.from('vehicules').insert(o).select().single());await envoyer(x.id,f);ok(await db.from('vehicules').update({statut:'attente'}).eq('id',x.id))}
+  catch(e){b.disabled=false;return say('Envoi échoué : '+e.message)}
+  app.innerHTML='<h2>✅ Envoyé</h2><p>Ton arrivage sera visible après validation.</p><button id="r">Retour à la vitrine</button>';say();$('#r').onclick=vitrine}}
 function form(){say();app.innerHTML='<h2>Nouveau véhicule</h2><input id="marque" placeholder="Marque"><input id="modele" placeholder="Modèle"><input id="annee" type="number" placeholder="Année"><input id="chassis" placeholder="Numéro de châssis"><select id="parc">'+PARCS.map(p=>`<option>${p}</option>`).join('')+'<option value="autre">➕ Autre parc</option></select><input id="autre" placeholder="Écris le nom de ton parc" maxlength="60" hidden><input id="prix" type="number" inputmode="numeric" placeholder="Prix en FCFA"><label>📷 Photos ou vidéos de la voiture<input id="med" type="file" accept="image/*,video/*" multiple></label><button id="s">Enregistrer le véhicule</button><button id="r">Retour</button>';
  $('#parc').onchange=()=>$('#autre').hidden=$('#parc').value!='autre';
  $('#r').onclick=()=>home();$('#s').onclick=async()=>{const o={};['marque','modele','annee','chassis','parc','prix'].forEach(i=>o[i]=$('#'+i).value.trim()||null);
